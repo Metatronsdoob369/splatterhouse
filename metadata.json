@@ -1,0 +1,10 @@
+{
+  "name": "Remix: Crime Scene Room Style Visualizer/Investigator ",
+  "description": "Redesign dynamically visualised room in clicks using Gemini Nano Banana 2 Lite. Swipe through styled interior design variations of upload/blueprint spaces. Overlay features to recreate scenes ",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
