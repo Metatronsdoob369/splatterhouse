@@ -1110,7 +1110,8 @@ export function ForensicsStudio({
             <span aria-hidden="true">·</span>
             <span
               className={
-                caseDoc.scaleProvenance === "calibrated"
+                caseDoc.scaleProvenance === "calibrated" ||
+                caseDoc.scaleProvenance === "cad-verified"
                   ? "text-emerald-300"
                   : caseDoc.scaleProvenance === "ai-estimated"
                     ? "text-amber-300"
