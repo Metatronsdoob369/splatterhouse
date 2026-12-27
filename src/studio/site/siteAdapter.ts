@@ -141,6 +141,7 @@ function footprintOf(s: Rec): Footprint | null {
   };
 }
 
+/** Coarse: treats each expected bbox as centred on its origin, which CAD origin sockets need not be. */
 function overlapWarnings(structures: readonly Rec[]): string[] {
   const prints = structures.map(footprintOf).filter((f): f is Footprint => f !== null);
   const out: string[] = [];

@@ -49,6 +49,7 @@ export type TerrainSourceKind = TerrainLayer["sourceKind"];
 
 export interface SiteStructure {
   readonly zoneId: string;
+  /** Site-local meters where the source's own origin lands (for CAD GLBs, the CAD origin socket, not the bbox centre). */
   readonly localOffsetM: Vec3;
   readonly rotationYRad: number;
   /** v1 room: a vault path, or `inline:<caseId>` for an in-memory document. */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import { createBedroomPreset, createDefaultCaseDocument } from "../types";
-import { CRCI_QUAD_SITE_V2 } from "./crciQuad.site";
+import { CAD_CORE_CENTER_X_M, CRCI_QUAD_SITE_V2, FACTORY_DORM_PADS, cadOriginOffsetForPad } from "./crciQuad.site";
 import { canonicalJson, sha256Hex } from "./hash";
 import {
   LEGACY_ROOM_ZONE_ID,
@@ -18,6 +18,11 @@ import {
 import { bboxAxisToleranceMeters, resolveDeclaredUnits } from "./units";
 
 const clone = <T>(v: T): T => structuredClone(v);
+
+function assertVec3Close(actual: readonly number[] | undefined, expected: readonly number[]): void {
+  assert.ok(actual, "missing vector");
+  expected.forEach((e, i) => assert.ok(Math.abs(actual[i] - e) < 1e-9, `[${i}] ${actual[i]} != ${e}`));
+}
 
 describe("sha256Hex", () => {
   test("matches known vectors and node:crypto", () => {
@@ -83,7 +88,23 @@ describe("CRCI quad payload", () => {
     assert.equal(bundle.cadGlbPlans.length, 4);
     assert.equal(new Set(bundle.cadGlbPlans.map((p) => p.glbUri)).size, 1);
     assert.ok(bundle.cadGlbPlans.every((p) => p.sourceUnits === "millimeter"));
-    assert.deepEqual(bundle.cadGlbPlans.find((p) => p.zoneId === "dorm_se")?.positionM, [22, 0, 18]);
+    const se = bundle.cadGlbPlans.find((p) => p.zoneId === "dorm_se");
+    assertVec3Close(se?.positionM, [26.8768, 0, 16]);
+  });
+
+  test("places each CAD origin from Factory's pads: 44 m x 32 m spacing, core centred on pad", () => {
+    const byZone = new Map(CRCI_QUAD_SITE_V2.structures.map((s) => [s.zoneId, s]));
+    assertVec3Close(byZone.get("dorm_nw")?.localOffsetM, [-17.1232, 0, -16]);
+    assertVec3Close(byZone.get("dorm_ne")?.localOffsetM, [26.8768, 0, -16]);
+    assertVec3Close(byZone.get("dorm_sw")?.localOffsetM, [-17.1232, 0, 16]);
+    assertVec3Close(byZone.get("dorm_se")?.localOffsetM, [26.8768, 0, 16]);
+    assert.ok(CRCI_QUAD_SITE_V2.structures.every((s) => s.rotationYRad === 0));
+
+    for (const pad of FACTORY_DORM_PADS) {
+      const [x, , z] = cadOriginOffsetForPad(pad);
+      assert.ok(Math.abs(x - CAD_CORE_CENTER_X_M - (pad.x - 242)) < 1e-9, pad.zoneId);
+      assert.ok(Math.abs(z - (pad.z + 170)) < 1e-9, pad.zoneId);
+    }
   });
 
   test("rejects the spec's two-value dorm_se offset", () => {
