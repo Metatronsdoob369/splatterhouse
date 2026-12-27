@@ -136,6 +136,40 @@ describe("validateSiteV2", () => {
     assert.ok(result.errors.some((e) => e.includes("saga_mesh")));
   });
 
+  test("rejects every unsafe or non-string terrain URI, including on flat_pad", async () => {
+    const site = base();
+    site.terrain = { sourceKind: "flat_pad", assetUri: 42, quest2LodUri: "../secret.glb", collisionGlbUri: {} };
+    const result = validateSiteV2(site);
+    for (const key of ["assetUri", "quest2LodUri", "collisionGlbUri"]) {
+      assert.ok(result.errors.includes(`terrain.${key} is not a safe vault path.`), key);
+    }
+    assert.equal(parseSiteV2(site).ok, false);
+    await assert.rejects(adaptSiteV2ForViewport(site as never, createCaseDocResolver([])), /terrain\.quest2LodUri/);
+
+    site.terrain = { sourceKind: "saga_mesh", assetUri: "" };
+    assert.ok(validateSiteV2(site).errors.includes("terrain.assetUri is not a safe vault path."));
+  });
+
+  test("accepts safe terrain URIs and flat_pad without assetUri", async () => {
+    const site = base();
+    site.terrain = { sourceKind: "flat_pad" };
+    assert.deepEqual(validateSiteV2(site).errors, []);
+
+    const full = {
+      sourceKind: "saga_mesh",
+      assetUri: "/vault/projects/crci/terrain/site.glb",
+      quest2LodUri: "/vault/projects/crci/terrain/site.quest2.glb",
+      collisionGlbUri: "/vault/projects/crci/scans/collision/site.collision.glb",
+    };
+    site.terrain = full;
+    assert.deepEqual(validateSiteV2(site).errors, []);
+    const bundle = await adaptSiteV2ForViewport(site as never, createCaseDocResolver([]));
+    assert.deepEqual(bundle.terrain, full);
+
+    site.terrain = { sourceKind: "flat_pad", collisionGlbUri: "/vault/pad.collision.glb" };
+    assert.deepEqual(validateSiteV2(site).errors, []);
+  });
+
   test("warns on overlapping footprints and instanced meshes", () => {
     const site = base();
     site.structures[1].localOffsetM = [-20, 0, -18];

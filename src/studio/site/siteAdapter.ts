@@ -37,6 +37,7 @@ const FOCUS_SCOPES = new Set(["CAMPUS", "ACTIVE_ZONE"]);
 const UNIT_NORMALIZATIONS = new Set(["BAKED_METERS_GLTF2", "LEGACY_MM_SCALE_0_001"]);
 const INSTANCING = new Set(["SHARED_ASSET_GROUP_CLONE", "INSTANCED_MESH_STATIC"]);
 const TERRAIN_KINDS = new Set(["flat_pad", "saga_mesh", "lidar_splat", "ue_mesh_terrain"]);
+const TERRAIN_URI_KEYS = ["assetUri", "quest2LodUri", "collisionGlbUri"] as const;
 const MAX_GROUP_CLONES = 16;
 
 type Rec = Record<string, unknown>;
@@ -103,14 +104,18 @@ function validateTerrain(terrain: unknown, errors: string[], warnings: string[])
     errors.push("terrain.sourceKind must be flat_pad, saga_mesh, lidar_splat or ue_mesh_terrain.");
     return;
   }
-  warnings.push(...unknownKeyWarnings(terrain, new Set(["sourceKind", "assetUri", "quest2LodUri", "collisionGlbUri"]), "terrain"));
-  if (terrain.sourceKind !== "flat_pad") {
-    if (!isNonEmptyStr(terrain.assetUri) || !isSafeVaultPath(terrain.assetUri)) {
-      errors.push(`terrain '${terrain.sourceKind}' needs a safe assetUri.`);
+  warnings.push(...unknownKeyWarnings(terrain, new Set(["sourceKind", ...TERRAIN_URI_KEYS]), "terrain"));
+  if (terrain.sourceKind !== "flat_pad" && terrain.assetUri === undefined) {
+    errors.push(`terrain '${terrain.sourceKind}' needs a safe assetUri.`);
+  }
+  for (const key of TERRAIN_URI_KEYS) {
+    const uri = terrain[key];
+    if (uri !== undefined && (!isNonEmptyStr(uri) || !isSafeVaultPath(uri))) {
+      errors.push(`terrain.${key} is not a safe vault path.`);
     }
-    if (terrain.sourceKind === "lidar_splat" || terrain.sourceKind === "ue_mesh_terrain") {
-      warnings.push(`terrain '${terrain.sourceKind}' is not rendered by the studio yet.`);
-    }
+  }
+  if (terrain.sourceKind === "lidar_splat" || terrain.sourceKind === "ue_mesh_terrain") {
+    warnings.push(`terrain '${terrain.sourceKind}' is not rendered by the studio yet.`);
   }
 }
 
