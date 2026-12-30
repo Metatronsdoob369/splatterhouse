@@ -46,7 +46,12 @@ export type ToolMode =
 
 export type UnitSystem = "metric" | "imperial";
 export type ViewRenderMode = "photoreal" | "hybrid" | "splat-only";
-export type ScaleProvenance = "template-default" | "user-entered" | "ai-estimated" | "calibrated";
+export type ScaleProvenance =
+  | "template-default"
+  | "user-entered"
+  | "ai-estimated"
+  | "calibrated"
+  | "cad-verified";
 
 export interface CalibrationInfo {
   measuredSceneMeters: number;
@@ -827,6 +832,8 @@ export function formatScaleProvenance(
       return "Scene coords · User-entered";
     case "ai-estimated":
       return "Scene coords · AI-estimated (uncalibrated)";
+    case "cad-verified":
+      return "CAD-verified (bbox-gated)";
     default:
       return "Scene coords · Template default (uncalibrated)";
   }
