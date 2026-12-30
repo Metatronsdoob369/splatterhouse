@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { createBedroomPreset, createDefaultCaseDocument } from "../types";
+import { createBedroomPreset, createDefaultCaseDocument, type CaseDocument } from "../types";
 import { CAD_CORE_CENTER_X_M, CRCI_QUAD_SITE_V2, FACTORY_DORM_PADS, cadOriginOffsetForPad } from "./crciQuad.site";
 import { canonicalJson, sha256Hex } from "./hash";
 import {
@@ -18,6 +19,14 @@ import {
 import { bboxAxisToleranceMeters, resolveDeclaredUnits } from "./units";
 
 const clone = <T>(v: T): T => structuredClone(v);
+
+async function loadSyntheticRoom(): Promise<CaseDocument> {
+  return JSON.parse(await readFile("src/studio/site/fixtures/crci-room.case.json", "utf8")) as CaseDocument;
+}
+
+function syntheticRoomResolver() {
+  return createCaseDocResolver([], async () => loadSyntheticRoom());
+}
 
 function assertVec3Close(actual: readonly number[] | undefined, expected: readonly number[]): void {
   assert.ok(actual, "missing vector");
@@ -79,13 +88,16 @@ describe("CRCI quad payload", () => {
   test("validates with zero errors", () => {
     const result = validateSiteV2(CRCI_QUAD_SITE_V2);
     assert.deepEqual(result.errors, []);
-    assert.ok(result.warnings.some((w) => w.includes("provenanceHash")));
+    assert.match(CRCI_QUAD_SITE_V2.provenanceHash, /^[0-9a-f]{64}$/);
+    assert.equal(result.warnings.some((w) => w.includes("provenanceHash")), false);
     assert.equal(result.warnings.some((w) => w.includes("overlap")), false);
   });
 
   test("hydrates four ingest plans sharing one GLB", async () => {
-    const bundle = await adaptSiteV2ForViewport(CRCI_QUAD_SITE_V2, createCaseDocResolver([]));
+    const bundle = await adaptSiteV2ForViewport(CRCI_QUAD_SITE_V2, syntheticRoomResolver());
     assert.equal(bundle.cadGlbPlans.length, 4);
+    assert.equal(bundle.legacyRoomDocs.length, 1);
+    assert.equal(bundle.legacyRoomDocs[0]?.doc.caseId, "GATE1-SYNTHETIC-V1-ROOM");
     assert.equal(new Set(bundle.cadGlbPlans.map((p) => p.glbUri)).size, 1);
     assert.ok(bundle.cadGlbPlans.every((p) => p.sourceUnits === "millimeter"));
     const se = bundle.cadGlbPlans.find((p) => p.zoneId === "dorm_se");
@@ -184,7 +196,7 @@ describe("validateSiteV2", () => {
     };
     site.terrain = full;
     assert.deepEqual(validateSiteV2(site).errors, []);
-    const bundle = await adaptSiteV2ForViewport(site as never, createCaseDocResolver([]));
+    const bundle = await adaptSiteV2ForViewport(site as never, syntheticRoomResolver());
     assert.deepEqual(bundle.terrain, full);
 
     site.terrain = { sourceKind: "flat_pad", collisionGlbUri: "/vault/pad.collision.glb" };
@@ -274,8 +286,17 @@ describe("resolver and units", () => {
     assert.equal(resolveDeclaredUnits({ zoneId: "a", unitNormalization: "BAKED_METERS_GLTF2", sourceUnits: "millimeter" }).ok, false);
   });
 
-  test("bbox tolerance is max(0.05 m, 0.5 %)", () => {
-    assert.equal(bboxAxisToleranceMeters(9.227), 0.05);
-    assert.ok(Math.abs(bboxAxisToleranceMeters(27.305) - 0.136525) < 1e-9);
+  test("bbox tolerance is ±0.35 m on every axis", () => {
+    assert.equal(bboxAxisToleranceMeters(9.227), 0.35);
+    assert.equal(bboxAxisToleranceMeters(27.305), 0.35);
+    assert.equal(bboxAxisToleranceMeters(16.764), 0.35);
+  });
+
+  test("rejects a non-digest provenanceHash", () => {
+    const site = clone(CRCI_QUAD_SITE_V2) as unknown as Record<string, unknown>;
+    site.provenanceHash = "pending";
+    const result = validateSiteV2(site);
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.includes("provenanceHash")));
   });
 });

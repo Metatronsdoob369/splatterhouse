@@ -28,9 +28,17 @@ const K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
+/** Synchronous SHA-256 of raw bytes, as lowercase hex. */
+export function sha256HexBytes(bytes: Uint8Array): string {
+  return digestSha256(bytes);
+}
+
 /** Synchronous SHA-256 of a UTF-8 string, as lowercase hex. */
 export function sha256Hex(text: string): string {
-  const msg = new TextEncoder().encode(text);
+  return digestSha256(new TextEncoder().encode(text));
+}
+
+function digestSha256(msg: Uint8Array): string {
   const bitLen = msg.length * 8;
   const padded = new Uint8Array(Math.ceil((msg.length + 9) / 64) * 64);
   padded.set(msg);

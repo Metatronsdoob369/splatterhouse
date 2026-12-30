@@ -29,12 +29,16 @@ export function cadOriginOffsetForPad(pad: { readonly x: number; readonly z: num
   return [pad.x - PAD_CENTROID.x + CAD_CORE_CENTER_X_M, 0, pad.z - PAD_CENTROID.z];
 }
 
-// TODO(Q5): Factory currently writes raw millimeters; confirm whether vaulted copies stay raw and which VAULT_ROOT serves them.
+/** Factory Runtime GLB used as the Gate 1 CAD fixture. Hash 41d6c7fd…4126. */
+export const FACTORY_CRCI_GLB_URI =
+  "/Users/joewales/Factory_runtime/crci-dorm/out/CRCI_DORM_UNIT.glb";
+export const SYNTHETIC_V1_ROOM_URI = "src/studio/site/fixtures/crci-room.case.json";
+
 const DORM_UNIT: Pick<
   SiteStructure,
   "freecadMasterGlbUri" | "sourceUnits" | "unitNormalization" | "instancingStrategy" | "expectedBboxMeters"
 > = {
-  freecadMasterGlbUri: "/vault/projects/crci/cad/CRCI_DORM_UNIT.glb",
+  freecadMasterGlbUri: FACTORY_CRCI_GLB_URI,
   sourceUnits: "millimeter",
   unitNormalization: "LEGACY_MM_SCALE_0_001",
   instancingStrategy: "SHARED_ASSET_GROUP_CLONE",
@@ -60,12 +64,21 @@ export const CRCI_QUAD_SITE_V2: SiteWorkspaceDocumentV2 = {
     grid_rotation_deg: 0,
   },
   terrain: { sourceKind: "flat_pad" },
-  structures: FACTORY_DORM_PADS.map((pad) => ({
-    zoneId: pad.zoneId,
-    localOffsetM: cadOriginOffsetForPad(pad),
-    rotationYRad: 0,
-    ...DORM_UNIT,
-  })),
-  // TODO(Q5): placeholder until the vaulted GLB revision is fixed and hashed.
-  provenanceHash: "pending",
+  structures: [
+    ...FACTORY_DORM_PADS.map((pad) => ({
+      zoneId: pad.zoneId,
+      localOffsetM: cadOriginOffsetForPad(pad),
+      rotationYRad: 0,
+      ...DORM_UNIT,
+    })),
+    {
+      zoneId: "synthetic_v1_room",
+      localOffsetM: [0, 0, 0],
+      rotationYRad: 0,
+      roomCaseRefUri: SYNTHETIC_V1_ROOM_URI,
+      unitNormalization: "BAKED_METERS_GLTF2",
+      instancingStrategy: "SHARED_ASSET_GROUP_CLONE",
+    },
+  ],
+  provenanceHash: "7ade3e636f6822a98c38e24ebd836cd809dbcd3883c8a1e568837c2202af0291",
 };

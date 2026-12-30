@@ -1,0 +1,316 @@
+{
+  "schemaVersion": "1.0.0",
+  "caseId": "GATE1-SYNTHETIC-V1-ROOM",
+  "caseName": "Gate 1 synthetic test data — v1 room fixture",
+  "updatedAt": "2026-12-29T00:00:00.000Z",
+  "summary": "Synthetic test data generated from createDefaultCaseDocument() for Gate 1 hash and round-trip proof. Not a recovered CRCI investigation record.",
+  "room": {
+    "width": 5.8,
+    "depth": 4.8,
+    "height": 2.85,
+    "floorFinish": "oak",
+    "wallFinish": "warm-plaster",
+    "lightingMood": "daylight",
+    "sunAngle": 42,
+    "scaleProvenance": "template-default",
+    "openings": [
+      {
+        "id": "op-win-1",
+        "kind": "window",
+        "wall": "north",
+        "offset": -0.08,
+        "width": 2.2,
+        "height": 1.55,
+        "sillHeight": 0.85,
+        "treatment": "blinds"
+      },
+      {
+        "id": "op-door-1",
+        "kind": "door",
+        "wall": "east",
+        "offset": 0.22,
+        "width": 0.92,
+        "height": 2.1,
+        "sillHeight": 0,
+        "treatment": "none"
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "asset-rug-1",
+      "assetType": "rug",
+      "variant": "standard",
+      "palette": "linen",
+      "position": [
+        -0.35,
+        0,
+        0.25
+      ],
+      "rotationY": 0,
+      "scale": [
+        1.1,
+        1,
+        1.05
+      ],
+      "label": "Living Area Rug"
+    },
+    {
+      "id": "asset-sofa-1",
+      "assetType": "sofa",
+      "variant": "standard",
+      "palette": "neutral",
+      "position": [
+        -0.45,
+        0,
+        -1.2
+      ],
+      "rotationY": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Upholstered Sofa"
+    },
+    {
+      "id": "asset-table-1",
+      "assetType": "coffee-table",
+      "variant": "standard",
+      "palette": "walnut",
+      "position": [
+        -0.4,
+        0,
+        0.12
+      ],
+      "rotationY": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Coffee Table"
+    },
+    {
+      "id": "asset-chair-1",
+      "assetType": "armchair",
+      "variant": "modern",
+      "palette": "charcoal",
+      "position": [
+        -2.05,
+        0,
+        0.35
+      ],
+      "rotationY": 1.15,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Lounge Chair"
+    },
+    {
+      "id": "asset-tv-1",
+      "assetType": "tv-console",
+      "variant": "standard",
+      "palette": "walnut",
+      "position": [
+        -0.35,
+        0,
+        1.98
+      ],
+      "rotationY": 3.141592653589793,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Media Console"
+    },
+    {
+      "id": "asset-lamp-1",
+      "assetType": "floor-lamp",
+      "variant": "modern",
+      "palette": "charcoal",
+      "position": [
+        1.15,
+        0,
+        -1.55
+      ],
+      "rotationY": -0.6,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Floor Lamp"
+    },
+    {
+      "id": "asset-shelf-1",
+      "assetType": "bookshelf",
+      "variant": "standard",
+      "palette": "warm-wood",
+      "position": [
+        -2.55,
+        0,
+        -1.4
+      ],
+      "rotationY": 1.5707963267948966,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "West Bookshelf"
+    },
+    {
+      "id": "asset-plant-1",
+      "assetType": "plant",
+      "variant": "standard",
+      "palette": "neutral",
+      "position": [
+        2.1,
+        0,
+        -1.72
+      ],
+      "rotationY": 0.4,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "label": "Corner Potted Plant"
+    }
+  ],
+  "markers": [
+    {
+      "id": "ev-1",
+      "number": 1,
+      "position": [
+        0.55,
+        0,
+        0.72
+      ],
+      "rotationY": 0.3,
+      "title": "Spent Casing — Floor NE",
+      "notes": "9mm brass casing recovered 0.72m south of room centerline near rug edge.",
+      "category": "ballistic",
+      "timestamp": "09:14"
+    },
+    {
+      "id": "ev-2",
+      "number": 2,
+      "position": [
+        -0.15,
+        0.43,
+        0.15
+      ],
+      "rotationY": -0.25,
+      "title": "Latent Print — Coffee Table",
+      "notes": "Partial ridge impression lifted from tabletop center quadrant.",
+      "category": "trace",
+      "timestamp": "09:22"
+    },
+    {
+      "id": "ev-3",
+      "number": 3,
+      "position": [
+        2.25,
+        0,
+        0.92
+      ],
+      "rotationY": -1.1,
+      "title": "Threshold Scuff — East Door",
+      "notes": "Rubber sole transfer mark 0.65m inside east entry threshold.",
+      "category": "entry",
+      "timestamp": "09:31"
+    }
+  ],
+  "tapes": [],
+  "chalks": [],
+  "trajectories": [],
+  "pins": [],
+  "measurements": [
+    {
+      "id": "meas-init-1",
+      "kind": "distance",
+      "points": [
+        [
+          0.55,
+          0.04,
+          0.72
+        ],
+        [
+          2.25,
+          0.04,
+          0.92
+        ]
+      ],
+      "label": "Marker #1 to East Entry"
+    }
+  ],
+  "bookmarks": [
+    {
+      "id": "cam-overview",
+      "name": "Overview",
+      "position": [
+        4.6,
+        3.85,
+        4.9
+      ],
+      "target": [
+        -0.1,
+        0.75,
+        0
+      ],
+      "fov": 45
+    },
+    {
+      "id": "cam-eye",
+      "name": "Eye Level (1.7m)",
+      "position": [
+        2.15,
+        1.68,
+        1.45
+      ],
+      "target": [
+        -0.95,
+        1.05,
+        -0.75
+      ],
+      "fov": 52
+    },
+    {
+      "id": "cam-top",
+      "name": "Top-Down Plan",
+      "position": [
+        0,
+        8.8,
+        0.01
+      ],
+      "target": [
+        0,
+        0,
+        0
+      ],
+      "fov": 40,
+      "orthographic": true
+    },
+    {
+      "id": "cam-corner",
+      "name": "NW Corner",
+      "position": [
+        -2.45,
+        2.35,
+        -1.95
+      ],
+      "target": [
+        0.45,
+        0.75,
+        0.65
+      ],
+      "fov": 54
+    }
+  ],
+  "scaleProvenance": "template-default"
+}

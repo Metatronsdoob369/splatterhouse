@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "2.0.0",
+  "workspaceId": "crci-newlondon-quad-01",
+  "name": "CRCI New London - 4x Dormitory Quad",
+  "activeFocusScope": "CAMPUS",
+  "geoAnchor": {
+    "origin_utm": {
+      "zone": 17,
+      "hemisphere": "N",
+      "easting_m": 572985,
+      "northing_m": 3925190,
+      "elevation_m": 204,
+      "datum": "WGS84"
+    },
+    "target_units": "m",
+    "grid_rotation_deg": 0
+  },
+  "terrain": {
+    "sourceKind": "flat_pad"
+  },
+  "structures": [
+    {
+      "zoneId": "dorm_nw",
+      "localOffsetM": [
+        -17.1232,
+        0,
+        -16
+      ],
+      "rotationYRad": 0,
+      "freecadMasterGlbUri": "/Users/joewales/Factory_runtime/crci-dorm/out/CRCI_DORM_UNIT.glb",
+      "sourceUnits": "millimeter",
+      "unitNormalization": "LEGACY_MM_SCALE_0_001",
+      "instancingStrategy": "SHARED_ASSET_GROUP_CLONE",
+      "expectedBboxMeters": [
+        16.764,
+        27.305,
+        9.227
+      ]
+    },
+    {
+      "zoneId": "dorm_ne",
+      "localOffsetM": [
+        26.8768,
+        0,
+        -16
+      ],
+      "rotationYRad": 0,
+      "freecadMasterGlbUri": "/Users/joewales/Factory_runtime/crci-dorm/out/CRCI_DORM_UNIT.glb",
+      "sourceUnits": "millimeter",
+      "unitNormalization": "LEGACY_MM_SCALE_0_001",
+      "instancingStrategy": "SHARED_ASSET_GROUP_CLONE",
+      "expectedBboxMeters": [
+        16.764,
+        27.305,
+        9.227
+      ]
+    },
+    {
+      "zoneId": "dorm_sw",
+      "localOffsetM": [
+        -17.1232,
+        0,
+        16
+      ],
+      "rotationYRad": 0,
+      "freecadMasterGlbUri": "/Users/joewales/Factory_runtime/crci-dorm/out/CRCI_DORM_UNIT.glb",
+      "sourceUnits": "millimeter",
+      "unitNormalization": "LEGACY_MM_SCALE_0_001",
+      "instancingStrategy": "SHARED_ASSET_GROUP_CLONE",
+      "expectedBboxMeters": [
+        16.764,
+        27.305,
+        9.227
+      ]
+    },
+    {
+      "zoneId": "dorm_se",
+      "localOffsetM": [
+        26.8768,
+        0,
+        16
+      ],
+      "rotationYRad": 0,
+      "freecadMasterGlbUri": "/Users/joewales/Factory_runtime/crci-dorm/out/CRCI_DORM_UNIT.glb",
+      "sourceUnits": "millimeter",
+      "unitNormalization": "LEGACY_MM_SCALE_0_001",
+      "instancingStrategy": "SHARED_ASSET_GROUP_CLONE",
+      "expectedBboxMeters": [
+        16.764,
+        27.305,
+        9.227
+      ]
+    },
+    {
+      "zoneId": "synthetic_v1_room",
+      "localOffsetM": [
+        0,
+        0,
+        0
+      ],
+      "rotationYRad": 0,
+      "roomCaseRefUri": "src/studio/site/fixtures/crci-room.case.json",
+      "unitNormalization": "BAKED_METERS_GLTF2",
+      "instancingStrategy": "SHARED_ASSET_GROUP_CLONE"
+    }
+  ],
+  "provenanceHash": "7ade3e636f6822a98c38e24ebd836cd809dbcd3883c8a1e568837c2202af0291"
+}

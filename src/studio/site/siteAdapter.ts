@@ -233,10 +233,8 @@ export function validateSiteV2(input: unknown): ValidationResult {
   if (input.siteExtentAcres !== undefined && (!isFiniteNum(input.siteExtentAcres) || input.siteExtentAcres <= 0)) {
     errors.push("siteExtentAcres must be a positive number.");
   }
-  if (typeof input.provenanceHash !== "string") {
-    errors.push("provenanceHash must be a string.");
-  } else if (!SHA256_HEX.test(input.provenanceHash)) {
-    warnings.push("provenanceHash is not a SHA-256 hex digest.");
+  if (typeof input.provenanceHash !== "string" || !SHA256_HEX.test(input.provenanceHash)) {
+    errors.push("provenanceHash must be a SHA-256 hex digest.");
   }
   if (input.geoAnchor !== undefined) validateAnchor(input.geoAnchor, errors, warnings);
   if (input.terrain !== undefined) validateTerrain(input.terrain, errors, warnings);
