@@ -12,6 +12,16 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { CRCI_QUAD_SITE_V2 } from "./site/crciQuad.site";
+import { adaptSiteV2ForViewport, createCaseDocResolver } from "./site/siteAdapter";
+import type { CadGlbIngestPlan } from "./site/siteTypes";
+import {
+  applyLegacyMmScaleOnce,
+  cloneSharedCadAsset,
+  markSharedCadBuffers,
+  resolveCadGlbFetchUrl,
+} from "./site/vaultResolve";
 import { HDRI_STUDIO_URL, subscribePbrReady } from "./pbrLibrary";
 import {
   ModelStatusSnapshot,
@@ -93,6 +103,7 @@ interface ForensicsViewportProps {
   renderMode: ViewRenderMode;
   splatData: GaussianSplatData | null;
   splatConfig: SplatLayerConfig;
+  cadGlbPlans?: readonly CadGlbIngestPlan[];
 }
 
 interface ProjectedLabel {
@@ -157,6 +168,32 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
     const [modelStatuses, setModelStatuses] = useState<ModelStatusSnapshot[]>(() =>
       getAllModelStatuses()
     );
+    const [campusView, setCampusView] = useState(true);
+    const [engineReady, setEngineReady] = useState(0);
+    const [hydratedCadPlans, setHydratedCadPlans] = useState<readonly CadGlbIngestPlan[]>([]);
+    const cadGlbPlans = props.cadGlbPlans ?? (campusView ? hydratedCadPlans : []);
+
+    useEffect(() => {
+      if (props.cadGlbPlans) return;
+      let cancelled = false;
+      void (async () => {
+        try {
+          const bundle = await adaptSiteV2ForViewport(
+            CRCI_QUAD_SITE_V2,
+            createCaseDocResolver([], async () => props.caseDoc)
+          );
+          if (!cancelled) setHydratedCadPlans(bundle.cadGlbPlans);
+        } catch {
+          if (!cancelled) {
+            setHydratedCadPlans([]);
+            setCampusView(false);
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [props.cadGlbPlans, props.caseDoc]);
 
     // Re-sync room & furniture meshes automatically as 1K CC0 PBR textures stream in
     useEffect(() => {
@@ -202,9 +239,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       isSoftwareGl: boolean;
       maxAniso: number;
       roomRoot: THREE.Group;
+      cadRoot: THREE.Group;
       entitiesRoot: THREE.Group;
       draftRoot: THREE.Group;
       splatRoot: THREE.Group;
+      studioFloor: THREE.Mesh;
       builtRoom: BuiltRoom | null;
       splatObj: GaussianSplatObject | null;
       keyLight: THREE.DirectionalLight;
@@ -227,7 +266,10 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       focusCamera(bookmark: CameraBookmark) {
         const eng = engineRef.current;
         if (!eng) return;
-        if (bookmark.orthographic) {
+        const campus = eng.cadRoot.children.length > 0;
+        const campusPos: [number, number, number] = [42, 32, 46];
+        const campusTarget: [number, number, number] = [4.8, 4, 0];
+        if (bookmark.orthographic && !campus) {
           eng.setCameraMode(true);
           eng.fitOrthoToRoom();
           eng.camGoal = null;
@@ -237,9 +279,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
           eng.requestRender();
         } else {
           eng.setCameraMode(false);
+          const position = campus ? campusPos : bookmark.position;
+          const target = campus ? campusTarget : bookmark.target;
           if (eng.isSoftwareGl) {
-            eng.perspCamera.position.set(...bookmark.position);
-            eng.orbit.target.set(...bookmark.target);
+            eng.perspCamera.position.set(...position);
+            eng.orbit.target.set(...target);
             eng.perspCamera.fov = bookmark.fov || 45;
             eng.perspCamera.updateProjectionMatrix();
             eng.camGoal = null;
@@ -248,9 +292,9 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
             eng.updateCutawayWalls();
           } else {
             eng.camGoal = {
-              pos: new THREE.Vector3(...bookmark.position),
-              target: new THREE.Vector3(...bookmark.target),
-              fov: bookmark.fov || 45,
+              pos: new THREE.Vector3(...position),
+              target: new THREE.Vector3(...target),
+              fov: campus ? 45 : bookmark.fov || 45,
             };
           }
           eng.requestRender();
@@ -596,10 +640,12 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       scene.add(transformHelper);
 
       const roomRoot = new THREE.Group();
+      const cadRoot = new THREE.Group();
+      cadRoot.name = "crciCampusRoot";
       const entitiesRoot = new THREE.Group();
       const draftRoot = new THREE.Group();
       const splatRoot = new THREE.Group();
-      scene.add(roomRoot, entitiesRoot, draftRoot, splatRoot);
+      scene.add(roomRoot, cadRoot, entitiesRoot, draftRoot, splatRoot);
 
       // Coalesced on-demand renderer with software-GL fence-sync pacing
       let frameId = 0;
@@ -1153,9 +1199,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         isSoftwareGl,
         maxAniso,
         roomRoot,
+        cadRoot,
         entitiesRoot,
         draftRoot,
         splatRoot,
+        studioFloor,
         builtRoom: null,
         splatObj: null,
         keyLight,
@@ -1171,6 +1219,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       };
 
       requestRender();
+      setEngineReady((n) => n + 1);
 
       return () => {
         disposed = true;
@@ -1263,17 +1312,112 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
           break;
       }
 
+      if (cadGlbPlans.length > 0) {
+        eng.hemiLight.intensity = 1.15;
+        eng.keyLight.intensity = 2.1;
+        eng.keyLight.position.set(28, 42, 22);
+      }
+
       eng.requestRender();
-    }, [props.caseDoc.room, props.cadOverlay, pbrRevision]);
+    }, [props.caseDoc.room, props.cadOverlay, pbrRevision, cadGlbPlans]);
+
+    // 2b. Mount CRCI CAD dorms from resolved fetch URLs
+    useEffect(() => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      let cancelled = false;
+
+      while (eng.cadRoot.children.length > 0) {
+        const child = eng.cadRoot.children[0];
+        eng.cadRoot.remove(child);
+        disposeObject3D(child);
+      }
+
+      const plans = cadGlbPlans;
+      const campus = plans.length > 0;
+      eng.roomRoot.visible = !campus && props.renderMode !== "splat-only";
+      eng.entitiesRoot.visible = !campus;
+      eng.splatRoot.visible = !campus;
+      eng.studioFloor.scale.setScalar(campus ? 4.2 : 1);
+      const floorMat = eng.studioFloor.material;
+      if (floorMat instanceof THREE.MeshStandardMaterial) {
+        floorMat.color.setHex(campus ? 0x3a414c : 0x1d2025);
+      }
+      if (campus) {
+        eng.hemiLight.intensity = 1.15;
+        eng.keyLight.intensity = 2.1;
+        eng.keyLight.position.set(28, 42, 22);
+      }
+      eng.perspCamera.far = campus ? 400 : 60;
+      eng.perspCamera.updateProjectionMatrix();
+      eng.orbit.maxDistance = campus ? 180 : 18;
+      if (eng.scene.fog instanceof THREE.Fog) {
+        eng.scene.fog.near = campus ? 90 : 16;
+        eng.scene.fog.far = campus ? 240 : 38;
+      }
+      eng.keyLight.shadow.camera.far = campus ? 220 : 24;
+      eng.keyLight.shadow.camera.left = campus ? -50 : -7.5;
+      eng.keyLight.shadow.camera.right = campus ? 50 : 7.5;
+      eng.keyLight.shadow.camera.top = campus ? 50 : 7.5;
+      eng.keyLight.shadow.camera.bottom = campus ? -50 : -7.5;
+      eng.keyLight.shadow.camera.updateProjectionMatrix();
+
+      if (!campus) {
+        eng.perspCamera.position.set(4.6, 3.85, 4.9);
+        eng.orbit.target.set(-0.1, 0.75, 0);
+        eng.orbit.update();
+        eng.requestRender();
+        return;
+      }
+
+      const fetchUrl = resolveCadGlbFetchUrl(plans[0].glbUri);
+      const loader = new GLTFLoader();
+      loader.load(
+        fetchUrl,
+        (gltf) => {
+          if (cancelled) return;
+          applyLegacyMmScaleOnce(gltf.scene);
+          markSharedCadBuffers(gltf.scene);
+          for (const plan of plans) {
+            const clone = cloneSharedCadAsset(gltf.scene, plan.zoneId);
+            clone.position.set(plan.positionM[0], plan.positionM[1], plan.positionM[2]);
+            clone.rotation.y = plan.rotationYRad;
+            eng.cadRoot.add(clone);
+          }
+          eng.perspCamera.position.set(42, 32, 46);
+          eng.orbit.target.set(4.8, 4, 0);
+          eng.orbit.update();
+          eng.requestRender();
+          let frames = 0;
+          const pump = () => {
+            if (cancelled || frames >= 24) return;
+            frames += 1;
+            eng.requestRender();
+            requestAnimationFrame(pump);
+          };
+          requestAnimationFrame(pump);
+        },
+        undefined,
+        () => {
+          if (!cancelled) eng.requestRender();
+        }
+      );
+
+      return () => {
+        cancelled = true;
+      };
+    }, [cadGlbPlans, props.renderMode, engineReady]);
 
     // 3. Sync Render Mode (Photoreal / Hybrid / Splat-Only) & Cutaway
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
-      const showRoom = props.renderMode !== "splat-only";
+      const campus = cadGlbPlans.length > 0;
+      const showRoom = !campus && props.renderMode !== "splat-only";
       eng.roomRoot.visible = showRoom;
+      eng.entitiesRoot.visible = !campus;
       eng.requestRender();
-    }, [props.renderMode, props.smartCutaway]);
+    }, [props.renderMode, props.smartCutaway, cadGlbPlans]);
 
     // 4. Sync Modular Assets, Forensic Entities & Measurements
     useEffect(() => {
@@ -1466,9 +1610,22 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       <div className={`relative w-full h-full overflow-hidden bg-[#1B1D21] ${cursorClass}`}>
         <div ref={mountRef} className="w-full h-full" />
 
+        {props.cadGlbPlans === undefined && (
+          <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-xl bg-[#14161A]/84 border border-white/10 px-3 py-1.5 text-[11px] text-white/85 shadow-md">
+            <span>{campusView ? CRCI_QUAD_SITE_V2.name : "synthetic test data"}</span>
+            <button
+              type="button"
+              className="rounded-md border border-white/15 px-1.5 py-0.5 uppercase tracking-wide hover:bg-white/10"
+              onClick={() => setCampusView((v) => !v)}
+            >
+              {campusView ? "Room" : "Campus"}
+            </button>
+          </div>
+        )}
+
         {/* Projected 3D Measurements, Trajectory & Pin Labels */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
-          {labels.map((lbl) => (
+          {(cadGlbPlans.length === 0 ? labels : []).map((lbl) => (
             <div
               key={lbl.id}
               style={{

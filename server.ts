@@ -1,8 +1,14 @@
 import "dotenv/config";
+import { createHash } from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
+import { FACTORY_CRCI_GLB_URI } from "./src/studio/site/crciQuad.site";
+import {
+  FACTORY_CRCI_GLB_FETCH_PATH,
+  FACTORY_CRCI_GLB_SHA256,
+} from "./src/studio/site/vaultResolve";
 
 function stripHttpOptions(val: any): any {
   if (!val || typeof val !== "object") return val;
@@ -470,6 +476,27 @@ async function startServer() {
 
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
+  });
+
+  app.get(FACTORY_CRCI_GLB_FETCH_PATH, (_req, res) => {
+    try {
+      if (!fs.existsSync(FACTORY_CRCI_GLB_URI)) {
+        res.status(404).json({ error: "Factory CRCI GLB is missing." });
+        return;
+      }
+      const bytes = fs.readFileSync(FACTORY_CRCI_GLB_URI);
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      if (digest !== FACTORY_CRCI_GLB_SHA256) {
+        res.status(409).json({ error: "Factory CRCI GLB hash mismatch." });
+        return;
+      }
+      res.setHeader("Content-Type", "model/gltf-binary");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Factory-Sha256", digest);
+      res.send(bytes);
+    } catch {
+      res.status(500).json({ error: "Factory CRCI GLB could not be read." });
+    }
   });
 
   app.use("/api", (req, res, next) => {
