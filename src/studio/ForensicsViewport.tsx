@@ -12,6 +12,17 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { CRCI_QUAD_SITE_V2 } from "./site/crciQuad.site";
+import type { CadGlbIngestPlan } from "./site/siteTypes";
+import {
+  DEFAULT_VIEWPORT_SCOPE,
+  SharedCadAssetOwner,
+  cadPlansForScope,
+  hydrateCrciCadPlans,
+  resolveCadGlbFetchUrl,
+  retainRoomOnCadFailure,
+} from "./site/vaultResolve";
 import { HDRI_STUDIO_URL, subscribePbrReady } from "./pbrLibrary";
 import {
   ModelStatusSnapshot,
@@ -93,6 +104,7 @@ interface ForensicsViewportProps {
   renderMode: ViewRenderMode;
   splatData: GaussianSplatData | null;
   splatConfig: SplatLayerConfig;
+  cadGlbPlans?: readonly CadGlbIngestPlan[];
 }
 
 interface ProjectedLabel {
@@ -157,8 +169,33 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
     const [modelStatuses, setModelStatuses] = useState<ModelStatusSnapshot[]>(() =>
       getAllModelStatuses()
     );
+    const [campusView, setCampusView] = useState(DEFAULT_VIEWPORT_SCOPE === "campus");
+    const [engineReady, setEngineReady] = useState(0);
+    const cadOwnerRef = useRef(new SharedCadAssetOwner());
+    const roomCameraRef = useRef<{p:[number,number,number];t:[number,number,number];fov:number}|null>(null);
+    const [hydratedCadPlans, setHydratedCadPlans] = useState<readonly CadGlbIngestPlan[]>([]);
+    const cadGlbPlans = props.cadGlbPlans ?? cadPlansForScope(campusView ? "campus" : "room", hydratedCadPlans);
 
-    // Re-sync room & furniture meshes automatically as 1K CC0 PBR textures stream in
+    useEffect(() => {
+      if (props.cadGlbPlans) return;
+      let cancelled = false;
+      void (async () => {
+        try {
+          const plans = await hydrateCrciCadPlans(props.caseDoc);
+          if (!cancelled) setHydratedCadPlans(plans);
+        } catch {
+          if (!cancelled) {
+            setHydratedCadPlans([]);
+            if (retainRoomOnCadFailure("campus") === "room") setCampusView(false);
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [props.cadGlbPlans, props.caseDoc]);
+
+    // Re-sync PBR meshes
     useEffect(() => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const unsub = subscribePbrReady(() => {
@@ -171,7 +208,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       };
     }, []);
 
-    // Re-sync entities as bundled CC0 GLTF models load or report errors
+    // Re-sync models
     useEffect(() => {
       const unsub = subscribeModelStatus(() => {
         setModelStatuses(getAllModelStatuses());
@@ -185,7 +222,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
     const draftRef = useRef(draftPoints);
     draftRef.current = draftPoints;
 
-    // Reset multi-click draft points whenever switching tools
+    // Reset draft
     useEffect(() => {
       setDraftPoints([]);
     }, [props.toolMode]);
@@ -202,9 +239,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       isSoftwareGl: boolean;
       maxAniso: number;
       roomRoot: THREE.Group;
+      cadRoot: THREE.Group;
       entitiesRoot: THREE.Group;
       draftRoot: THREE.Group;
       splatRoot: THREE.Group;
+      studioFloor: THREE.Mesh;
       builtRoom: BuiltRoom | null;
       splatObj: GaussianSplatObject | null;
       keyLight: THREE.DirectionalLight;
@@ -227,7 +266,10 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       focusCamera(bookmark: CameraBookmark) {
         const eng = engineRef.current;
         if (!eng) return;
-        if (bookmark.orthographic) {
+        const campus = eng.cadRoot.children.length > 0;
+        const campusPos: [number, number, number] = [42, 32, 46];
+        const campusTarget: [number, number, number] = [4.8, 4, 0];
+        if (bookmark.orthographic && !campus) {
           eng.setCameraMode(true);
           eng.fitOrthoToRoom();
           eng.camGoal = null;
@@ -237,9 +279,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
           eng.requestRender();
         } else {
           eng.setCameraMode(false);
+          const position = campus ? campusPos : bookmark.position;
+          const target = campus ? campusTarget : bookmark.target;
           if (eng.isSoftwareGl) {
-            eng.perspCamera.position.set(...bookmark.position);
-            eng.orbit.target.set(...bookmark.target);
+            eng.perspCamera.position.set(...position);
+            eng.orbit.target.set(...target);
             eng.perspCamera.fov = bookmark.fov || 45;
             eng.perspCamera.updateProjectionMatrix();
             eng.camGoal = null;
@@ -248,9 +292,9 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
             eng.updateCutawayWalls();
           } else {
             eng.camGoal = {
-              pos: new THREE.Vector3(...bookmark.position),
-              target: new THREE.Vector3(...bookmark.target),
-              fov: bookmark.fov || 45,
+              pos: new THREE.Vector3(...position),
+              target: new THREE.Vector3(...target),
+              fov: campus ? 45 : bookmark.fov || 45,
             };
           }
           eng.requestRender();
@@ -446,10 +490,12 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       },
     }));
 
-    // 1. Initialize WebGLRenderer & Core Scene ONCE
+    // 1. Init scene
     useEffect(() => {
       const mount = mountRef.current;
       if (!mount) return;
+      cadOwnerRef.current.dispose();
+      cadOwnerRef.current = new SharedCadAssetOwner();
 
       const isSoftwareGl = (() => {
         try {
@@ -496,7 +542,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       scene.environment = activeEnvTex;
       scene.environmentIntensity = 0.56;
 
-      // Asynchronously upgrade to real 1K CC0 photographic interior HDRI using HDRLoader
+      // Upgrade HDRI
       let disposed = false;
       const hdrLoader = new HDRLoader();
       hdrLoader.setCrossOrigin("anonymous");
@@ -517,11 +563,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         },
         undefined,
         () => {
-          // Keep RoomEnvironment fallback silently if offline
+          // Keep fallback
         }
       );
 
-      // Subtle architectural studio pedestal plane beneath room
+      // Studio floor
       const studioFloor = new THREE.Mesh(
         new THREE.CircleGeometry(18, 48),
         new THREE.MeshStandardMaterial({
@@ -538,7 +584,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       studioFloor.userData.nonInteractive = true;
       scene.add(studioFloor);
 
-      // Balanced 3-Point Warm/Cool Photographic Interior Lighting Rig
+      // Lighting rig
       const hemiLight = new THREE.HemisphereLight(0xdcebff, 0x826d56, 0.62);
       hemiLight.position.set(0, 12, 0);
       scene.add(hemiLight);
@@ -596,12 +642,14 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       scene.add(transformHelper);
 
       const roomRoot = new THREE.Group();
+      const cadRoot = new THREE.Group();
+      cadRoot.name = "crciCampusRoot";
       const entitiesRoot = new THREE.Group();
       const draftRoot = new THREE.Group();
       const splatRoot = new THREE.Group();
-      scene.add(roomRoot, entitiesRoot, draftRoot, splatRoot);
+      scene.add(roomRoot, cadRoot, entitiesRoot, draftRoot, splatRoot);
 
-      // Coalesced on-demand renderer with software-GL fence-sync pacing
+      // On-demand renderer
       let frameId = 0;
       let renderBusy = false;
       let renderDirty = false;
@@ -633,7 +681,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         const h = renderer.domElement.clientHeight || 640;
         const aspect = w / Math.max(1, h);
         const { room } = propsRef.current.caseDoc;
-        // Include wall thickness + generous clearance so the full plan fits cleanly above the bottom dock
+        // Fit plan
         const neededH = room.depth + 2.5;
         const neededW = room.width + 2.2;
         const halfH = Math.max(neededH / 2, neededW / (2 * Math.max(0.5, aspect)));
@@ -644,7 +692,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         orthoCamera.top = halfH;
         orthoCamera.bottom = -halfH;
         orthoCamera.zoom = 1;
-        // Slight +Z shift moves the floor plan slightly upward so south wall clears the bottom dock
+        // Shift plan up
         const zShift = halfH * 0.14;
         orthoCamera.up.set(0, 1, 0);
         orthoCamera.position.set(0, 12, zShift + 0.02);
@@ -678,7 +726,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         const halfD = room.depth / 2;
         const { wallGroups, ceilingMesh } = eng.builtRoom;
 
-        // Top-Down Plan shows all 4 perimeter walls cleanly without ceiling obstruction
+        // Top-down walls
         if (eng.isOrtho) {
           wallGroups.north.visible = true;
           wallGroups.south.visible = true;
@@ -880,7 +928,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       });
       orbit.addEventListener("change", () => requestRender());
 
-      // Track gizmo drags reliably so releasing a gizmo handle never fires a stray select click or orbit drag
+      // Track gizmo drags
       let justFinishedGizmoDrag = false;
       let downPos: { x: number; y: number } | null = null;
 
@@ -898,7 +946,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
             const snap = propsRef.current.snapEnabled;
             const px = Number(snapCoord(obj.position.x, snap, 0.05).toFixed(3));
             const rawPy = Math.max(0, snapCoord(obj.position.y, snap, 0.05));
-            // Keep floor contact clean when dragged near floor, while preserving deliberate Y elevation
+            // Keep floor contact
             const py = rawPy < 0.03 ? 0 : Number(rawPy.toFixed(3));
             const pz = Number(snapCoord(obj.position.z, snap, 0.05).toFixed(3));
             const ry = snap
@@ -938,7 +986,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
 
       transform.addEventListener("change", () => requestRender());
 
-      // Pointer raycasting for selection, placement, measurements, calibration, and trajectory plotting
+      // Pointer raycasting
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
 
@@ -962,7 +1010,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
           return h;
         }
 
-        // Fallback floor plane intersection (essential in splat-only mode)
+        // Floor plane fallback
         const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
         const pt = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(floorPlane, pt)) {
@@ -973,7 +1021,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
 
       const onPointerDown = (e: PointerEvent) => {
         if (e.button !== 0) return;
-        // Lock OrbitControls immediately if pointer lands on an active TransformControls gizmo axis
+        // Lock orbit on gizmo
         if (transform.axis !== null || transform.dragging) {
           orbit.enabled = false;
           downPos = null;
@@ -1153,9 +1201,11 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         isSoftwareGl,
         maxAniso,
         roomRoot,
+        cadRoot,
         entitiesRoot,
         draftRoot,
         splatRoot,
+        studioFloor,
         builtRoom: null,
         splatObj: null,
         keyLight,
@@ -1171,6 +1221,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       };
 
       requestRender();
+      setEngineReady((n) => n + 1);
 
       return () => {
         disposed = true;
@@ -1184,7 +1235,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         transform.detach();
         transform.dispose();
         orbit.dispose();
-        disposeObject3D(scene);
+        disposeObject3D(scene); cadOwnerRef.current.dispose();
         activeEnvTex.dispose();
         pmrem.dispose();
         renderer.dispose();
@@ -1195,7 +1246,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       };
     }, []);
 
-    // 2. Sync Room Architecture & Balanced Lighting
+    // 2. Room lighting
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1215,7 +1266,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         eng.fitOrthoToRoom();
       }
 
-      // Apply calibrated photographic lighting mood & sun angle
+      // Lighting mood
       const rad = THREE.MathUtils.degToRad(props.caseDoc.room.sunAngle);
       eng.keyLight.position.set(Math.cos(rad) * 7.5, 7.6, Math.sin(rad) * 7.5);
       eng.bounceLight.position.set(0, Math.max(1.8, props.caseDoc.room.height - 0.35), 0);
@@ -1263,19 +1314,120 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
           break;
       }
 
-      eng.requestRender();
-    }, [props.caseDoc.room, props.cadOverlay, pbrRevision]);
+      if (cadGlbPlans.length > 0 && eng.cadRoot.children.length > 0) {
+        eng.hemiLight.intensity = 1.15;
+        eng.keyLight.intensity = 2.1;
+        eng.keyLight.position.set(28, 42, 22);
+      }
 
-    // 3. Sync Render Mode (Photoreal / Hybrid / Splat-Only) & Cutaway
+      eng.requestRender();
+    }, [props.caseDoc.room, props.cadOverlay, pbrRevision, cadGlbPlans]);
+
+    // 2b. CAD mount
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
-      const showRoom = props.renderMode !== "splat-only";
-      eng.roomRoot.visible = showRoom;
-      eng.requestRender();
-    }, [props.renderMode, props.smartCutaway]);
+      let cancelled = false;
 
-    // 4. Sync Modular Assets, Forensic Entities & Measurements
+      while (eng.cadRoot.children.length > 0) {
+        const child = eng.cadRoot.children[0];
+        eng.cadRoot.remove(child);
+        disposeObject3D(child);
+      }
+
+      const plans = cadGlbPlans;
+      const campus = plans.length > 0;
+      if (!campus) {
+        eng.roomRoot.visible = props.renderMode !== "splat-only";
+        eng.entitiesRoot.visible = true;
+        eng.splatRoot.visible = true;
+      }
+      eng.studioFloor.scale.setScalar(campus ? 4.2 : 1);
+      const floorMat = eng.studioFloor.material;
+      if (floorMat instanceof THREE.MeshStandardMaterial) {
+        floorMat.color.setHex(campus ? 0x3a414c : 0x1d2025);
+      }
+      if (campus) {
+        eng.hemiLight.intensity = 1.15;
+        eng.keyLight.intensity = 2.1;
+        eng.keyLight.position.set(28, 42, 22);
+      }
+      eng.perspCamera.far = campus ? 400 : 60;
+      eng.perspCamera.updateProjectionMatrix();
+      eng.orbit.maxDistance = campus ? 180 : 18;
+      if (eng.scene.fog instanceof THREE.Fog) {
+        eng.scene.fog.near = campus ? 90 : 16;
+        eng.scene.fog.far = campus ? 240 : 38;
+      }
+      eng.keyLight.shadow.camera.far = campus ? 220 : 24;
+      eng.keyLight.shadow.camera.left = campus ? -50 : -7.5;
+      eng.keyLight.shadow.camera.right = campus ? 50 : 7.5;
+      eng.keyLight.shadow.camera.top = campus ? 50 : 7.5;
+      eng.keyLight.shadow.camera.bottom = campus ? -50 : -7.5;
+      eng.keyLight.shadow.camera.updateProjectionMatrix();
+
+      if (!campus) {
+        const saved = roomCameraRef.current;
+        eng.perspCamera.position.set(...(saved?.p ?? [4.6, 3.85, 4.9]));
+        eng.orbit.target.set(...(saved?.t ?? [-0.1, 0.75, 0]));
+        if (saved) { eng.perspCamera.fov = saved.fov; eng.perspCamera.updateProjectionMatrix(); roomCameraRef.current = null; }
+        eng.orbit.update();
+        eng.requestRender();
+        return;
+      }
+
+      if (!roomCameraRef.current) roomCameraRef.current = { p: eng.perspCamera.position.toArray() as [number,number,number], t: eng.orbit.target.toArray() as [number,number,number], fov: eng.perspCamera.fov };
+      let fetchUrl = ""; try { fetchUrl = resolveCadGlbFetchUrl(plans[0].glbUri); } catch { setCampusView(false); return; }
+      const onCadLoaded = (gltf: { scene: THREE.Object3D }) => {
+          if (cancelled) return;
+          try { if (!cadOwnerRef.current.sourceIdentity()) cadOwnerRef.current.hold(gltf.scene); } catch { if (retainRoomOnCadFailure("campus") === "room") setCampusView(false); return; }
+          for (const plan of plans) {
+            const clone = cadOwnerRef.current.clone(plan.zoneId);
+            clone.position.set(plan.positionM[0], plan.positionM[1], plan.positionM[2]);
+            clone.rotation.y = plan.rotationYRad;
+            eng.cadRoot.add(clone);
+          }
+          eng.roomRoot.visible = eng.entitiesRoot.visible = eng.splatRoot.visible = false;
+          eng.perspCamera.position.set(42, 32, 46);
+          eng.orbit.target.set(4.8, 4, 0);
+          eng.orbit.update();
+          eng.requestRender();
+          let frames = 0;
+          const pump = () => {
+            if (cancelled || frames >= 24) return;
+            frames += 1;
+            eng.requestRender();
+            requestAnimationFrame(pump);
+          };
+          requestAnimationFrame(pump);
+      };
+      if (cadOwnerRef.current.sourceIdentity()) {
+        onCadLoaded({ scene: cadOwnerRef.current.sourceIdentity() as THREE.Object3D });
+      } else {
+        new GLTFLoader().load(fetchUrl, onCadLoaded, undefined, () => {
+          if (cancelled) return;
+          if (retainRoomOnCadFailure("campus") === "room") setCampusView(false);
+          eng.requestRender();
+        });
+      }
+
+      return () => {
+        cancelled = true;
+      };
+    }, [cadGlbPlans, props.renderMode, engineReady]);
+
+    // 3. Render mode
+    useEffect(() => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const campus = eng.cadRoot.children.length > 0;
+      const showRoom = !campus && props.renderMode !== "splat-only";
+      eng.roomRoot.visible = showRoom;
+      eng.entitiesRoot.visible = eng.splatRoot.visible = !campus;
+      eng.requestRender();
+    }, [props.renderMode, props.smartCutaway, cadGlbPlans]);
+
+    // 4. Entities
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1335,7 +1487,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
         eng.entityMap.set(`measurement:${meas.id}`, grp);
       }
 
-      // Re-attach TransformControls if selected entity is transformable
+      // Re-attach gizmo
       if (props.selected && props.toolMode === "select") {
         const obj = eng.entityMap.get(`${props.selected.kind}:${props.selected.id}`);
         if (
@@ -1365,7 +1517,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       modelRevision,
     ]);
 
-    // 5. Sync Selection & Transform Mode without rebuilding scene
+    // 5. Selection
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1386,7 +1538,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       eng.requestRender();
     }, [props.selected, props.transformMode, props.toolMode]);
 
-    // 6. Sync Draft Multi-Click Points
+    // 6. Draft
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1417,7 +1569,7 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       eng.requestRender();
     }, [draftPoints]);
 
-    // 7. Sync Gaussian Splat Data & Parameters
+    // 7. Splats
     useEffect(() => {
       const eng = engineRef.current;
       if (!eng) return;
@@ -1466,9 +1618,22 @@ export const ForensicsViewport = forwardRef<ForensicsViewportHandle, ForensicsVi
       <div className={`relative w-full h-full overflow-hidden bg-[#1B1D21] ${cursorClass}`}>
         <div ref={mountRef} className="w-full h-full" />
 
+        {props.cadGlbPlans === undefined && (
+          <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-xl bg-[#14161A]/84 border border-white/10 px-3 py-1.5 text-[11px] text-white/85 shadow-md">
+            <span>{campusView ? CRCI_QUAD_SITE_V2.name : "synthetic test data"}</span>
+            <button
+              type="button"
+              className="rounded-md border border-white/15 px-1.5 py-0.5 uppercase tracking-wide hover:bg-white/10"
+              onClick={() => setCampusView((v) => !v)}
+            >
+              {campusView ? "Room" : "Campus"}
+            </button>
+          </div>
+        )}
+
         {/* Projected 3D Measurements, Trajectory & Pin Labels */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
-          {labels.map((lbl) => (
+          {(cadGlbPlans.length === 0 ? labels : []).map((lbl) => (
             <div
               key={lbl.id}
               style={{
