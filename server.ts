@@ -10,6 +10,37 @@ import {
   FACTORY_CRCI_GLB_SHA256,
 } from "./src/studio/site/vaultResolve";
 
+export type FactoryGlbReadDeps = {
+  uri?: string;
+  expectedSha256?: string;
+  existsSync?: (path: string) => boolean;
+  readFileSync?: (path: string) => Buffer;
+};
+
+export type FactoryGlbReadResult =
+  | { status: 200; bytes: Buffer; sha256: string }
+  | { status: 404 | 409 | 500; error: string };
+
+export function readFactoryCrciGlb(deps: FactoryGlbReadDeps = {}): FactoryGlbReadResult {
+  const uri = deps.uri ?? FACTORY_CRCI_GLB_URI;
+  const expectedSha256 = deps.expectedSha256 ?? FACTORY_CRCI_GLB_SHA256;
+  const existsSync = deps.existsSync ?? fs.existsSync;
+  const readFileSync = deps.readFileSync ?? fs.readFileSync;
+  try {
+    if (!existsSync(uri)) {
+      return { status: 404, error: "Factory CRCI GLB is missing." };
+    }
+    const bytes = readFileSync(uri);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (sha256 !== expectedSha256) {
+      return { status: 409, error: "Factory CRCI GLB hash mismatch." };
+    }
+    return { status: 200, bytes, sha256 };
+  } catch {
+    return { status: 500, error: "Factory CRCI GLB could not be read." };
+  }
+}
+
 function stripHttpOptions(val: any): any {
   if (!val || typeof val !== "object") return val;
   if (Array.isArray(val)) return val.map(stripHttpOptions);
@@ -479,24 +510,15 @@ async function startServer() {
   });
 
   app.get(FACTORY_CRCI_GLB_FETCH_PATH, (_req, res) => {
-    try {
-      if (!fs.existsSync(FACTORY_CRCI_GLB_URI)) {
-        res.status(404).json({ error: "Factory CRCI GLB is missing." });
-        return;
-      }
-      const bytes = fs.readFileSync(FACTORY_CRCI_GLB_URI);
-      const digest = createHash("sha256").update(bytes).digest("hex");
-      if (digest !== FACTORY_CRCI_GLB_SHA256) {
-        res.status(409).json({ error: "Factory CRCI GLB hash mismatch." });
-        return;
-      }
-      res.setHeader("Content-Type", "model/gltf-binary");
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-Factory-Sha256", digest);
-      res.send(bytes);
-    } catch {
-      res.status(500).json({ error: "Factory CRCI GLB could not be read." });
+    const result = readFactoryCrciGlb();
+    if (result.status !== 200) {
+      res.status(result.status).json({ error: result.error });
+      return;
     }
+    res.setHeader("Content-Type", "model/gltf-binary");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Factory-Sha256", result.sha256);
+    res.send(result.bytes);
   });
 
   app.use("/api", (req, res, next) => {
@@ -839,4 +861,9 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+const entry = process.argv[1] ?? "";
+const launchedDirectly =
+  entry.endsWith("server.ts") || entry.endsWith("server.cjs") || entry.endsWith(`${path.sep}server.js`);
+if (launchedDirectly) {
+  startServer().catch(console.error);
+}

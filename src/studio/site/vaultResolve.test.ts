@@ -6,12 +6,17 @@ import * as THREE from "three";
 import { CRCI_QUAD_SITE_V2, FACTORY_CRCI_GLB_URI } from "./crciQuad.site";
 import { adaptSiteV2ForViewport, createCaseDocResolver } from "./siteAdapter";
 import {
+  DEFAULT_VIEWPORT_SCOPE,
   FACTORY_CRCI_GLB_FETCH_PATH,
   FACTORY_CRCI_GLB_SHA256,
+  SharedCadAssetOwner,
   applyLegacyMmScaleOnce,
+  cadPlansForScope,
   cloneSharedCadAsset,
+  hydrateCrciCadPlans,
   markSharedCadBuffers,
   resolveCadGlbFetchUrl,
+  retainRoomOnCadFailure,
 } from "./vaultResolve";
 import type { CaseDocument } from "../types";
 
@@ -92,3 +97,72 @@ describe("CRCI campus CAD mount", () => {
     assert.equal(clones.length, 4);
   });
 });
+
+describe("viewport scope", () => {
+  test("defaults to the v1 room and mounts campus only when selected", async () => {
+    assert.equal(DEFAULT_VIEWPORT_SCOPE, "room");
+    const room = await loadSyntheticRoom();
+    const hydrated = await hydrateCrciCadPlans(room);
+    assert.equal(hydrated.length, 4);
+    assert.deepEqual(cadPlansForScope("room", hydrated), []);
+    assert.equal(cadPlansForScope("campus", hydrated).length, 4);
+  });
+
+  test("hydrates CAD plans from the in-memory case document", async () => {
+    const room = await loadSyntheticRoom();
+    const hydrated = await hydrateCrciCadPlans(room);
+    assert.equal(hydrated.every((plan) => plan.glbUri === FACTORY_CRCI_GLB_URI), true);
+    assert.equal(
+      hydrated.every((plan) => resolveCadGlbFetchUrl(plan.glbUri) === FACTORY_CRCI_GLB_FETCH_PATH),
+      true
+    );
+  });
+
+  test("retains room scope when CAD hydration or GLB loading fails", () => {
+    assert.equal(retainRoomOnCadFailure("campus"), "room");
+    assert.equal(retainRoomOnCadFailure("room"), "room");
+  });
+});
+
+describe("shared CAD asset ownership", () => {
+  test("reuses one source across transitions and disposes shared buffers once", async () => {
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+    const bytes = await readFile(FACTORY_CRCI_GLB_URI);
+    const loader = new GLTFLoader();
+    const gltf = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    const owner = new SharedCadAssetOwner();
+    owner.hold(gltf.scene);
+
+    const first = ["dorm_nw", "dorm_ne", "dorm_sw", "dorm_se"].map((zoneId) => owner.clone(zoneId));
+    const sourceGeom = new Set<THREE.BufferGeometry>();
+    gltf.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) sourceGeom.add(obj.geometry);
+    });
+    owner.releaseClones(first);
+
+    const second = ["dorm_nw", "dorm_ne", "dorm_sw", "dorm_se"].map((zoneId) => owner.clone(zoneId));
+    for (const clone of second) {
+      clone.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          assert.equal(sourceGeom.has(obj.geometry), true);
+        }
+      });
+    }
+    assert.equal(owner.sourceIdentity(), gltf.scene);
+    owner.releaseClones(second);
+
+    let disposeCount = 0;
+    for (const geom of sourceGeom) {
+      const original = geom.dispose.bind(geom);
+      geom.dispose = () => {
+        disposeCount += 1;
+        original();
+      };
+    }
+    owner.dispose();
+    assert.equal(disposeCount, sourceGeom.size);
+    owner.dispose();
+    assert.equal(disposeCount, sourceGeom.size);
+  });
+});
+
